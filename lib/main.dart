@@ -1,0 +1,20 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'core/theme/app_theme.dart';
+import 'presentation/home/home_page.dart';
+
+void main() => runApp(const ProjectOrangeApp());
+
+class ProjectOrangeApp extends StatelessWidget {
+  const ProjectOrangeApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'project_orange',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light,
+      home: const HomePage(),
+    );
+  }
+}
