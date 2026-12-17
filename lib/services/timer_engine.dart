@@ -1,15 +1,19 @@
 import 'dart:math';
 
+import '../domain/block_planner.dart';
 import '../domain/block_session.dart';
 import '../domain/focus_record.dart';
 import '../domain/segment.dart';
 import '../domain/settings.dart';
+import '../domain/study_mode.dart';
 import '../domain/validation.dart';
 
 /// Estados do timer. O planejamento acontece antes, na tela do planejador,
 /// e os estados finais [finished] e [cancelled] fazem o papel do Idle do UML.
 enum TimerState {
   ready,
+  lesson,
+  lessonPaused,
   focusing,
   paused,
   focusEnded,
@@ -22,6 +26,8 @@ enum TimerState {
 
 /// Eventos que viram notificações (RN07).
 enum BlockEventType {
+  lessonStarted,
+  lessonWarning,
   focusStarted,
   focusWarning,
   focusTimeUp,
@@ -37,6 +43,8 @@ class BlockEvent {
 
   final BlockEventType type;
   final DateTime at;
+
+  /// Índice do foco, ou null nos eventos da fase de aula.
   final int? segmentIndex;
 }
 
@@ -59,7 +67,8 @@ class _PendingRecord {
   final int interruptedSec;
 }
 
-/// Executa um bloco planejado: foco, pausa, extensão e pausa longa.
+/// Executa um bloco: fase de aula (opcional), focos, pausas, extensões e
+/// pausa longa.
 ///
 /// A tela deve chamar [tick] a cada segundo. Todas as ações públicas também
 /// chamam [tick] antes, então o motor nunca fica desatualizado.
@@ -73,6 +82,7 @@ class TimerEngine {
         _settings = settings ?? Settings(),
         _clock = clock ?? DateTime.now,
         _segments = List<Segment>.of(block.segments),
+        _planned = List<Segment>.of(block.segments),
         _marginMin = block.marginMin {
     ensure(
       block.status == BlockStatus.planned,
@@ -83,13 +93,21 @@ class TimerEngine {
   /// Menor foco que a compensação de extensões deixa para trás (RN05).
   static const int _minFocusAfterCut = 5;
 
+  /// A aula nunca passa do bloco inteiro (RN03).
+  static const int _lessonMaxSec = BlockSession.blockMinutes * 60;
+
   /// Chamado a cada evento do bloco (RN07).
   final void Function(BlockEvent event)? onEvent;
 
   final BlockSession _block;
   final Settings _settings;
   final DateTime Function() _clock;
+
+  /// Focos atuais, já com os ajustes das extensões.
   final List<Segment> _segments;
+
+  /// Focos como foram planejados, antes das extensões (base do histórico).
+  final List<Segment> _planned;
   final List<FocusRecord> _records = [];
 
   int _marginMin;
@@ -98,6 +116,14 @@ class TimerEngine {
   int _index = 0;
   DateTime? _startedAt;
   DateTime? _endedAt;
+
+  // Aula.
+  DateTime? _lessonStartedAt;
+  DateTime? _lessonResumedAt;
+  int _lessonBaseSec = 0;
+  int _lessonInterruptedSec = 0;
+  int _lessonMin = 0;
+  bool _lessonWarned = false;
 
   // Fase atual (foco, pausa ou pausa longa).
   DateTime? _phaseEnd;
@@ -114,12 +140,16 @@ class TimerEngine {
   bool _warned = false;
   _PendingRecord? _pending;
 
+  BlockPlanner get _planner => BlockPlanner(settings: _settings);
+
   // ---------------------------------------------------------------- leitura
 
   TimerState get state => _state;
 
   BlockStatus get status => switch (_state) {
     TimerState.ready => BlockStatus.planned,
+    TimerState.lesson ||
+    TimerState.lessonPaused ||
     TimerState.focusing ||
     TimerState.paused ||
     TimerState.focusEnded ||
@@ -135,10 +165,10 @@ class TimerEngine {
   int get currentIndex => _index;
   Segment get currentSegment => _segments[_index];
 
-  /// Segmentos atuais, já com os ajustes das extensões.
+  /// Focos atuais. No modo com aula ficam vazios até a aula terminar.
   List<Segment> get segments => List<Segment>.unmodifiable(_segments);
 
-  /// Focos concluídos até agora (base do histórico, RN09).
+  /// Aulas e focos concluídos até agora (base do histórico, RN09).
   List<FocusRecord> get records => List<FocusRecord>.unmodifiable(_records);
 
   /// Margem que ainda sobra das 2h.
@@ -153,6 +183,17 @@ class TimerEngine {
   /// Extensões que ainda podem ser usadas no foco atual (o limite é por foco).
   int get extensionsLeft =>
       max(0, _settings.maxExtensions - _extensionsInFocus);
+
+  /// Minutos da aula concluída (0 antes de a aula terminar ou sem aula).
+  int get lessonMin => _lessonMin;
+
+  /// Tempo de aula até agora. Depois que a aula termina, vale o total.
+  Duration get lessonElapsed {
+    if (_state == TimerState.lesson || _state == TimerState.lessonPaused) {
+      return Duration(seconds: _lessonElapsedSec(_clock()));
+    }
+    return Duration(minutes: _lessonMin);
+  }
 
   DateTime? get startedAt => _startedAt;
   DateTime? get endedAt => _endedAt;
@@ -176,35 +217,68 @@ class TimerEngine {
     while (_step(now)) {}
   }
 
-  /// Começa o primeiro foco.
+  /// Começa o bloco: pela aula (modo com aula) ou direto pelo primeiro foco.
   void start() {
     _require(_state == TimerState.ready, 'iniciar');
     final now = _clock();
     _startedAt = now;
-    _beginFocus(0, now);
+    if (_block.mode == StudyMode.withLesson) {
+      _lessonStartedAt = now;
+      _lessonResumedAt = now;
+      _state = TimerState.lesson;
+      _emit(BlockEventType.lessonStarted, now, lesson: true);
+    } else {
+      _beginFocus(0, now);
+    }
   }
 
-  /// Pausa o cronômetro durante o foco (RN06).
+  /// Termina a aula e monta os focos com o tempo que sobrou (RN03 e RN04).
+  void finishLesson() {
+    tick();
+    _require(
+      _state == TimerState.lesson || _state == TimerState.lessonPaused,
+      'terminar a aula',
+    );
+    final now = _clock();
+    if (_state == TimerState.lessonPaused) {
+      _lessonInterruptedSec += now.difference(_pausedAt!).inSeconds;
+    }
+    _completeLesson(now, min(_lessonMaxSec, _lessonElapsedSec(now)));
+  }
+
+  /// Pausa o cronômetro durante a aula ou o foco (RN06).
   void pause() {
     tick();
-    _require(_state == TimerState.focusing, 'pausar');
     final now = _clock();
+    if (_state == TimerState.lesson) {
+      _lessonBaseSec += now.difference(_lessonResumedAt!).inSeconds;
+      _pausedAt = now;
+      _state = TimerState.lessonPaused;
+      return;
+    }
+    _require(_state == TimerState.focusing, 'pausar');
     final left = _phaseEnd!.difference(now);
     _remainingAtPause = left.isNegative ? Duration.zero : left;
     _pausedAt = now;
     _state = TimerState.paused;
   }
 
-  /// Retoma o foco; o tempo parado fica como interrupção.
+  /// Retoma a aula ou o foco; o tempo parado fica como interrupção.
   void resume() {
-    _require(_state == TimerState.paused, 'retomar');
     final now = _clock();
+    if (_state == TimerState.lessonPaused) {
+      _lessonInterruptedSec += now.difference(_pausedAt!).inSeconds;
+      _lessonResumedAt = now;
+      _state = TimerState.lesson;
+      return;
+    }
+    _require(_state == TimerState.paused, 'retomar');
     _interruptedSec += now.difference(_pausedAt!).inSeconds;
     _phaseEnd = now.add(_remainingAtPause);
     _state = TimerState.focusing;
   }
 
-  /// Estende o foco quando o tempo acabou no meio de um vídeo (RN05).
+  /// Estende o foco quando o tempo acabou no meio de uma tarefa (RN05).
   /// O limite de extensões vale por foco.
   void extend() {
     tick();
@@ -245,7 +319,7 @@ class TimerEngine {
     _pending = _PendingRecord(
       index: _index,
       startedAt: _focusStartedAt!,
-      plannedMin: _block.segments[_index].focusMin,
+      plannedMin: _planned[_index].focusMin,
       actualSec: actualSec,
       extensionMin: _extensionMinInFocus,
       interruptedSec: _interruptedSec,
@@ -296,11 +370,13 @@ class TimerEngine {
     _state = TimerState.finished;
   }
 
-  /// Abandona o bloco. O foco em andamento é descartado.
+  /// Abandona o bloco. A aula ou o foco em andamento é descartado.
   void cancel() {
     tick();
     _require(
       _state == TimerState.ready ||
+          _state == TimerState.lesson ||
+          _state == TimerState.lessonPaused ||
           _state == TimerState.focusing ||
           _state == TimerState.paused ||
           _state == TimerState.focusEnded ||
@@ -317,8 +393,36 @@ class TimerEngine {
 
   // ---------------------------------------------------------------- interno
 
+  /// Segundos de aula até [now], sem contar o tempo pausado.
+  int _lessonElapsedSec(DateTime now) {
+    if (_state == TimerState.lesson) {
+      final running = now.difference(_lessonResumedAt!).inSeconds;
+      return _lessonBaseSec + max(0, running);
+    }
+    return _lessonBaseSec;
+  }
+
   /// Faz uma transição automática, se já chegou a hora. Devolve true se fez.
   bool _step(DateTime now) {
+    if (_state == TimerState.lesson) {
+      final elapsed = _lessonElapsedSec(now);
+      if (elapsed >= _lessonMaxSec) {
+        final limitAt = now.subtract(
+          Duration(seconds: elapsed - _lessonMaxSec),
+        );
+        _completeLesson(limitAt, _lessonMaxSec);
+        return true;
+      }
+      final lead = _settings.lessonWarningLeadMin;
+      if (!_lessonWarned &&
+          lead > 0 &&
+          elapsed >= _lessonMaxSec - lead * 60) {
+        _lessonWarned = true;
+        _emit(BlockEventType.lessonWarning, now, lesson: true);
+      }
+      return false;
+    }
+
     final end = _phaseEnd;
     if (end == null) return false;
 
@@ -356,6 +460,46 @@ class TimerEngine {
     }
 
     return false;
+  }
+
+  /// Fecha a aula: guarda o registro, monta os focos com o tempo restante e
+  /// começa o primeiro foco (ou encerra o bloco se não sobrar tempo).
+  void _completeLesson(DateTime at, int lessonSec) {
+    final lessonMin = min(BlockSession.blockMinutes, (lessonSec + 30) ~/ 60);
+    _lessonMin = lessonMin;
+
+    if (lessonMin > 0) {
+      _records.add(
+        FocusRecord(
+          id: '${_block.id}-lesson',
+          sessionId: _block.id,
+          activityId: _block.activityId,
+          date: _lessonStartedAt!,
+          kind: RecordKind.lesson,
+          plannedMin: 0,
+          actualMin: lessonMin,
+          interruptedMin: (_lessonInterruptedSec + 30) ~/ 60,
+        ),
+      );
+    }
+
+    final remaining = BlockSession.blockMinutes - lessonMin;
+    final plan = _planner.planFor(remaining);
+    _segments
+      ..clear()
+      ..addAll(plan);
+    _planned
+      ..clear()
+      ..addAll(plan);
+    _marginMin = remaining - BlockPlanner.totalMin(plan);
+
+    if (plan.isEmpty) {
+      _state = TimerState.blockDone;
+      _endedAt = at;
+      _emit(BlockEventType.blockCompleted, at, lesson: true);
+    } else {
+      _beginFocus(0, at);
+    }
   }
 
   void _beginFocus(int index, DateTime at) {
@@ -412,8 +556,10 @@ class TimerEngine {
     _pending = null;
   }
 
-  void _emit(BlockEventType type, DateTime at) {
-    onEvent?.call(BlockEvent(type: type, at: at, segmentIndex: _index));
+  void _emit(BlockEventType type, DateTime at, {bool lesson = false}) {
+    onEvent?.call(
+      BlockEvent(type: type, at: at, segmentIndex: lesson ? null : _index),
+    );
   }
 
   void _require(bool allowed, String action) {
