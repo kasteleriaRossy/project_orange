@@ -1,28 +1,25 @@
+import 'schedule_entry.dart';
 import 'validation.dart';
 
-/// Atividade de estudo, por exemplo "Blender", repetida em dias da semana.
-/// Os dias seguem DateTime.monday (1) até DateTime.sunday (7).
+/// Atividade de estudo, por exemplo "Blender", com uma agenda semanal.
+/// Cada dia da agenda tem seu horário e seu modo (RN08).
 class Activity {
   Activity({
     required this.id,
     required String name,
-    required Set<int> weekdays,
-    required this.reminderHour,
-    required this.reminderMinute,
+    required List<ScheduleEntry> schedule,
     this.isActive = true,
   })  : name = name.trim(),
-        weekdays = Set<int>.unmodifiable(weekdays) {
+        schedule = List<ScheduleEntry>.unmodifiable(
+          [...schedule]..sort((a, b) => a.weekday.compareTo(b.weekday)),
+        ) {
     ensure(id.isNotEmpty, 'id não pode ser vazio');
     ensure(this.name.isNotEmpty, 'nome não pode ser vazio');
-    ensure(this.weekdays.isNotEmpty, 'escolha ao menos um dia da semana');
+    ensure(this.schedule.isNotEmpty, 'escolha ao menos um dia da semana');
     ensure(
-      this.weekdays.every((d) => d >= DateTime.monday && d <= DateTime.sunday),
-      'os dias devem ir de 1 (segunda) a 7 (domingo)',
-    );
-    ensure(reminderHour >= 0 && reminderHour <= 23, 'hora deve ir de 0 a 23');
-    ensure(
-      reminderMinute >= 0 && reminderMinute <= 59,
-      'minuto deve ir de 0 a 59',
+      this.schedule.map((e) => e.weekday).toSet().length ==
+          this.schedule.length,
+      'cada dia da semana só pode aparecer uma vez',
     );
   }
 
@@ -31,27 +28,36 @@ class Activity {
 
   final String id;
   final String name;
-  final Set<int> weekdays;
-  final int reminderHour;
-  final int reminderMinute;
+
+  /// Agenda, ordenada por dia da semana.
+  final List<ScheduleEntry> schedule;
   final bool isActive;
 
+  /// Dias da semana em que a atividade acontece.
+  Set<int> get weekdays => {for (final entry in schedule) entry.weekday};
+
+  /// A entrada da agenda para o dia da semana, ou null se for dia de descanso.
+  ScheduleEntry? entryFor(int weekday) {
+    for (final entry in schedule) {
+      if (entry.weekday == weekday) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
   /// A atividade acontece neste dia? (atividade inativa nunca acontece)
-  bool occursOn(DateTime day) => isActive && weekdays.contains(day.weekday);
+  bool occursOn(DateTime day) => isActive && entryFor(day.weekday) != null;
 
   Activity copyWith({
     String? name,
-    Set<int>? weekdays,
-    int? reminderHour,
-    int? reminderMinute,
+    List<ScheduleEntry>? schedule,
     bool? isActive,
   }) {
     return Activity(
       id: id,
       name: name ?? this.name,
-      weekdays: weekdays ?? this.weekdays,
-      reminderHour: reminderHour ?? this.reminderHour,
-      reminderMinute: reminderMinute ?? this.reminderMinute,
+      schedule: schedule ?? this.schedule,
       isActive: isActive ?? this.isActive,
     );
   }

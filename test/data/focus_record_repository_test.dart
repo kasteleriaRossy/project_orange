@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:project_orange/data/app_database.dart';
 import 'package:project_orange/data/drift_activity_repository.dart';
 import 'package:project_orange/data/drift_focus_record_repository.dart';
-import 'package:project_orange/domain/activity.dart';
+import '../support/activity_builders.dart';
 import 'package:project_orange/domain/focus_record.dart';
 
 void main() {
@@ -102,15 +102,7 @@ void main() {
 
   test('apagar a atividade mantém o histórico dela', () async {
     final activities = DriftActivityRepository(db);
-    await activities.save(
-      Activity(
-        id: 'a1',
-        name: 'Blender',
-        weekdays: {DateTime.monday},
-        reminderHour: 20,
-        reminderMinute: 0,
-      ),
-    );
+    await activities.save(makeActivity('a1', 'Blender'));
     await repo.saveAll([record('r1', DateTime(2026, 12, 14, 20))]);
 
     await activities.delete('a1');

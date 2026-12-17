@@ -2,8 +2,11 @@ import 'package:drift/drift.dart';
 
 import '../domain/activity.dart';
 import '../domain/repositories.dart';
+import '../domain/schedule_entry.dart';
 import 'app_database.dart';
 
+/// Etapa 7B (provisória): o banco ainda guarda só os dias e um horário. A
+/// agenda por dia, com horário e modo próprios, entra na migração da 7D.
 class DriftActivityRepository implements ActivityRepository {
   DriftActivityRepository(this._db);
 
@@ -33,13 +36,14 @@ class DriftActivityRepository implements ActivityRepository {
 
   @override
   Future<void> save(Activity activity) async {
+    final first = activity.schedule.first;
     await _db.into(_db.activities).insertOnConflictUpdate(
       ActivitiesCompanion(
         id: Value(activity.id),
         name: Value(activity.name),
         weekdays: Value(_encodeDays(activity.weekdays)),
-        reminderHour: Value(activity.reminderHour),
-        reminderMinute: Value(activity.reminderMinute),
+        reminderHour: Value(first.reminderHour),
+        reminderMinute: Value(first.reminderMinute),
         isActive: Value(activity.isActive),
       ),
     );
@@ -59,9 +63,14 @@ class DriftActivityRepository implements ActivityRepository {
     return Activity(
       id: row.id,
       name: row.name,
-      weekdays: _decodeDays(row.weekdays),
-      reminderHour: row.reminderHour,
-      reminderMinute: row.reminderMinute,
+      schedule: [
+        for (final day in _decodeDays(row.weekdays))
+          ScheduleEntry(
+            weekday: day,
+            reminderHour: row.reminderHour,
+            reminderMinute: row.reminderMinute,
+          ),
+      ],
       isActive: row.isActive,
     );
   }

@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/activity.dart';
 import '../activities/activity_form_page.dart';
 import '../activities/activity_formatters.dart';
-import '../planner/planner_page.dart';
 import '../providers.dart';
 
 class HomePage extends ConsumerWidget {
@@ -110,9 +109,10 @@ class _ActivityTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final first = activity.schedule.first;
     final details =
         '${formatWeekdays(activity.weekdays)} · '
-        '${formatTime(activity.reminderHour, activity.reminderMinute)}';
+        '${formatTime(first.reminderHour, first.reminderMinute)}';
 
     return ListTile(
       title: Text(activity.name),
@@ -121,13 +121,6 @@ class _ActivityTile extends ConsumerWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          IconButton(
-            tooltip: 'Planejar bloco',
-            icon: const Icon(Icons.play_arrow),
-            onPressed: activity.isActive
-                ? () => openPlanner(context, activity)
-                : null,
-          ),
           Switch(
             value: activity.isActive,
             onChanged: (value) {

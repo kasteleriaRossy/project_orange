@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/activity.dart';
+import '../../domain/schedule_entry.dart';
+import '../../domain/study_mode.dart';
 import '../providers.dart';
 import 'activity_formatters.dart';
 
@@ -36,11 +38,12 @@ class _ActivityFormPageState extends ConsumerState<ActivityFormPage> {
   void initState() {
     super.initState();
     final activity = widget.activity;
+    final first = activity?.schedule.first;
     _nameController = TextEditingController(text: activity?.name ?? '');
     _weekdays = Set<int>.of(activity?.weekdays ?? <int>{});
     _time = TimeOfDay(
-      hour: activity?.reminderHour ?? 20,
-      minute: activity?.reminderMinute ?? 0,
+      hour: first?.reminderHour ?? 20,
+      minute: first?.reminderMinute ?? 0,
     );
   }
 
@@ -67,20 +70,22 @@ class _ActivityFormPageState extends ConsumerState<ActivityFormPage> {
 
     setState(() => _saving = true);
     final existing = widget.activity;
+    final schedule = [
+      for (final day in _weekdays)
+        ScheduleEntry(
+          weekday: day,
+          reminderHour: _time.hour,
+          reminderMinute: _time.minute,
+          mode: existing?.entryFor(day)?.mode ?? StudyMode.practiceOnly,
+        ),
+    ];
     final activity = existing == null
         ? Activity(
       id: 'act-${DateTime.now().microsecondsSinceEpoch}',
       name: name,
-      weekdays: _weekdays,
-      reminderHour: _time.hour,
-      reminderMinute: _time.minute,
+      schedule: schedule,
     )
-        : existing.copyWith(
-      name: name,
-      weekdays: _weekdays,
-      reminderHour: _time.hour,
-      reminderMinute: _time.minute,
-    );
+        : existing.copyWith(name: name, schedule: schedule);
 
     await ref.read(activityRepositoryProvider).save(activity);
     if (mounted) Navigator.of(context).pop();

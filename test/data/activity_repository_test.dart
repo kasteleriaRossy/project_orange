@@ -4,25 +4,11 @@ import 'package:project_orange/data/app_database.dart';
 import 'package:project_orange/data/drift_activity_repository.dart';
 import 'package:project_orange/domain/activity.dart';
 
+import '../support/activity_builders.dart';
+
 void main() {
   late AppDatabase db;
   late DriftActivityRepository repo;
-
-  Activity activity(
-      String id,
-      String name, {
-        Set<int>? days,
-        bool isActive = true,
-      }) {
-    return Activity(
-      id: id,
-      name: name,
-      weekdays: days ?? {DateTime.monday, DateTime.thursday},
-      reminderHour: 20,
-      reminderMinute: 0,
-      isActive: isActive,
-    );
-  }
 
   List<String> names(List<Activity> list) => list.map((a) => a.name).toList();
 
@@ -34,36 +20,36 @@ void main() {
   tearDown(() => db.close());
 
   test('salva e lê uma atividade', () async {
-    await repo.save(activity('a1', 'Blender'));
+    await repo.save(makeActivity('a1', 'Blender'));
 
     final loaded = await repo.getById('a1');
     expect(loaded, isNotNull);
     expect(loaded!.name, 'Blender');
     expect(loaded.weekdays, {DateTime.monday, DateTime.thursday});
-    expect(loaded.reminderHour, 20);
-    expect(loaded.reminderMinute, 0);
+    expect(loaded.schedule.first.reminderHour, 20);
+    expect(loaded.schedule.first.reminderMinute, 0);
     expect(loaded.isActive, isTrue);
   });
 
   test('todos os dias da semana voltam iguais', () async {
-    await repo.save(activity('a1', 'Roteiro', days: Activity.everyDay));
+    await repo.save(makeActivity('a1', 'Roteiro', days: Activity.everyDay));
 
     final loaded = await repo.getById('a1');
     expect(loaded!.weekdays, Activity.everyDay);
   });
 
   test('getAll devolve em ordem de nome', () async {
-    await repo.save(activity('a1', 'Música'));
-    await repo.save(activity('a2', 'Blender'));
-    await repo.save(activity('a3', 'FL Studio'));
+    await repo.save(makeActivity('a1', 'Música'));
+    await repo.save(makeActivity('a2', 'Blender'));
+    await repo.save(makeActivity('a3', 'FL Studio'));
 
     expect(names(await repo.getAll()), ['Blender', 'FL Studio', 'Música']);
   });
 
   test('salvar de novo com o mesmo id atualiza a atividade', () async {
-    await repo.save(activity('a1', 'Blender'));
+    await repo.save(makeActivity('a1', 'Blender'));
     await repo.save(
-      activity('a1', 'Blender 3D').copyWith(weekdays: {DateTime.tuesday}),
+      makeActivity('a1', 'Blender 3D', days: {DateTime.tuesday}),
     );
 
     final all = await repo.getAll();
@@ -73,15 +59,15 @@ void main() {
   });
 
   test('guarda uma atividade inativa', () async {
-    await repo.save(activity('a1', 'Blender', isActive: false));
+    await repo.save(makeActivity('a1', 'Blender', isActive: false));
 
     final loaded = await repo.getById('a1');
     expect(loaded!.isActive, isFalse);
   });
 
   test('apagar remove só a atividade escolhida', () async {
-    await repo.save(activity('a1', 'Blender'));
-    await repo.save(activity('a2', 'Música'));
+    await repo.save(makeActivity('a1', 'Blender'));
+    await repo.save(makeActivity('a2', 'Música'));
 
     await repo.delete('a1');
 
@@ -93,7 +79,7 @@ void main() {
   });
 
   test('watchAll emite de novo quando uma atividade é salva', () async {
-    await repo.save(activity('a1', 'Blender'));
+    await repo.save(makeActivity('a1', 'Blender'));
 
     final expectation = expectLater(
       repo.watchAll().map(names),
@@ -103,7 +89,7 @@ void main() {
       ]),
     );
 
-    await repo.save(activity('a2', 'Música'));
+    await repo.save(makeActivity('a2', 'Música'));
     await expectation;
   });
 }

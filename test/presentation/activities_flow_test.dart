@@ -5,6 +5,7 @@ import 'package:project_orange/domain/activity.dart';
 import 'package:project_orange/main.dart';
 import 'package:project_orange/presentation/providers.dart';
 
+import '../support/activity_builders.dart';
 import '../support/fake_activity_repository.dart';
 
 void main() {
@@ -16,15 +17,7 @@ void main() {
         Set<int>? days,
         int hour = 20,
         int minute = 0,
-      }) {
-    return Activity(
-      id: id,
-      name: name,
-      weekdays: days ?? {DateTime.monday, DateTime.thursday},
-      reminderHour: hour,
-      reminderMinute: minute,
-    );
-  }
+      }) => makeActivity(id, name, days: days, hour: hour, minute: minute);
 
   Future<void> pumpApp(
       WidgetTester tester, {
@@ -57,7 +50,13 @@ void main() {
       tester,
       initial: [
         activity('a1', 'Blender'),
-        activity('a2', 'FL Studio', days: Activity.everyDay, hour: 21, minute: 30),
+        activity(
+          'a2',
+          'FL Studio',
+          days: Activity.everyDay,
+          hour: 21,
+          minute: 30,
+        ),
       ],
     );
 
