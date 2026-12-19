@@ -1,4 +1,5 @@
 import 'schedule_entry.dart';
+import 'study_mode.dart';
 import 'validation.dart';
 
 /// Atividade de estudo, por exemplo "Blender", com uma agenda semanal.
@@ -48,6 +49,11 @@ class Activity {
 
   /// A atividade acontece neste dia? (atividade inativa nunca acontece)
   bool occursOn(DateTime day) => isActive && entryFor(day.weekday) != null;
+
+  /// Modo padrão do bloco neste dia (RN11): o da agenda, ou só prática se o
+  /// dia não está na agenda.
+  StudyMode modeOn(DateTime day) =>
+      entryFor(day.weekday)?.mode ?? StudyMode.practiceOnly;
 
   Activity copyWith({
     String? name,

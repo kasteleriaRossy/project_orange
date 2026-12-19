@@ -5,6 +5,7 @@ import '../../domain/activity.dart';
 import '../activities/activity_form_page.dart';
 import '../activities/activity_formatters.dart';
 import '../providers.dart';
+import '../today/today_page.dart';
 
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
@@ -109,10 +110,7 @@ class _ActivityTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final first = activity.schedule.first;
-    final details =
-        '${formatWeekdays(activity.weekdays)} · '
-        '${formatTime(first.reminderHour, first.reminderMinute)}';
+    final details = formatSchedule(activity.schedule);
 
     return ListTile(
       title: Text(activity.name),
@@ -121,6 +119,12 @@ class _ActivityTile extends ConsumerWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          IconButton(
+            tooltip: 'Iniciar bloco',
+            icon: const Icon(Icons.play_arrow),
+            onPressed:
+            activity.isActive ? () => openToday(context, activity) : null,
+          ),
           Switch(
             value: activity.isActive,
             onChanged: (value) {

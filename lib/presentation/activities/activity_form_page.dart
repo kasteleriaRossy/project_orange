@@ -28,8 +28,12 @@ class ActivityFormPage extends ConsumerStatefulWidget {
 
 class _ActivityFormPageState extends ConsumerState<ActivityFormPage> {
   late final TextEditingController _nameController;
-  late Set<int> _weekdays;
-  late TimeOfDay _time;
+
+  /// Agenda em edição: um item por dia marcado.
+  late final Map<int, ScheduleEntry> _entries;
+
+  /// Último horário escolhido, usado como padrão ao marcar um dia novo.
+  late TimeOfDay _lastTime;
   String? _nameError;
   String? _daysError;
   bool _saving = false;
@@ -38,10 +42,13 @@ class _ActivityFormPageState extends ConsumerState<ActivityFormPage> {
   void initState() {
     super.initState();
     final activity = widget.activity;
-    final first = activity?.schedule.first;
     _nameController = TextEditingController(text: activity?.name ?? '');
-    _weekdays = Set<int>.of(activity?.weekdays ?? <int>{});
-    _time = TimeOfDay(
+    _entries = {
+      for (final entry in activity?.schedule ?? <ScheduleEntry>[])
+        entry.weekday: entry,
+    };
+    final first = activity?.schedule.first;
+    _lastTime = TimeOfDay(
       hour: first?.reminderHour ?? 20,
       minute: first?.reminderMinute ?? 0,
     );
@@ -53,32 +60,72 @@ class _ActivityFormPageState extends ConsumerState<ActivityFormPage> {
     super.dispose();
   }
 
-  Future<void> _pickTime() async {
-    final picked = await showTimePicker(context: context, initialTime: _time);
-    if (picked != null && mounted) {
-      setState(() => _time = picked);
-    }
+  ScheduleEntry _newEntry(int day) {
+    return ScheduleEntry(
+      weekday: day,
+      reminderHour: _lastTime.hour,
+      reminderMinute: _lastTime.minute,
+    );
+  }
+
+  void _toggleDay(int day, bool selected) {
+    setState(() {
+      if (selected) {
+        _entries[day] = _newEntry(day);
+      } else {
+        _entries.remove(day);
+      }
+      _daysError = null;
+    });
+  }
+
+  void _selectAllDays() {
+    setState(() {
+      for (var day = DateTime.monday; day <= DateTime.sunday; day++) {
+        _entries.putIfAbsent(day, () => _newEntry(day));
+      }
+      _daysError = null;
+    });
+  }
+
+  Future<void> _pickTime(int day) async {
+    final entry = _entries[day]!;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: entry.reminderHour,
+        minute: entry.reminderMinute,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _lastTime = picked;
+      _entries[day] = entry.copyWith(
+        reminderHour: picked.hour,
+        reminderMinute: picked.minute,
+      );
+    });
+  }
+
+  void _setLesson(int day, bool withLesson) {
+    setState(() {
+      _entries[day] = _entries[day]!.copyWith(
+        mode: withLesson ? StudyMode.withLesson : StudyMode.practiceOnly,
+      );
+    });
   }
 
   Future<void> _save() async {
     final name = _nameController.text.trim();
     setState(() {
       _nameError = name.isEmpty ? 'Informe um nome' : null;
-      _daysError = _weekdays.isEmpty ? 'Escolha ao menos um dia' : null;
+      _daysError = _entries.isEmpty ? 'Escolha ao menos um dia' : null;
     });
     if (_nameError != null || _daysError != null) return;
 
     setState(() => _saving = true);
     final existing = widget.activity;
-    final schedule = [
-      for (final day in _weekdays)
-        ScheduleEntry(
-          weekday: day,
-          reminderHour: _time.hour,
-          reminderMinute: _time.minute,
-          mode: existing?.entryFor(day)?.mode ?? StudyMode.practiceOnly,
-        ),
-    ];
+    final schedule = _entries.values.toList();
     final activity = existing == null
         ? Activity(
       id: 'act-${DateTime.now().microsecondsSinceEpoch}',
@@ -95,6 +142,7 @@ class _ActivityFormPageState extends ConsumerState<ActivityFormPage> {
   Widget build(BuildContext context) {
     final editing = widget.activity != null;
     final theme = Theme.of(context);
+    final days = _entries.keys.toList()..sort();
 
     return Scaffold(
       appBar: AppBar(
@@ -124,17 +172,8 @@ class _ActivityFormPageState extends ConsumerState<ActivityFormPage> {
               for (var day = DateTime.monday; day <= DateTime.sunday; day++)
                 FilterChip(
                   label: Text(weekdayShortName(day)),
-                  selected: _weekdays.contains(day),
-                  onSelected: (selected) {
-                    setState(() {
-                      if (selected) {
-                        _weekdays.add(day);
-                      } else {
-                        _weekdays.remove(day);
-                      }
-                      _daysError = null;
-                    });
-                  },
+                  selected: _entries.containsKey(day),
+                  onSelected: (selected) => _toggleDay(day, selected),
                 ),
             ],
           ),
@@ -149,29 +188,77 @@ class _ActivityFormPageState extends ConsumerState<ActivityFormPage> {
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(
-              onPressed: () {
-                setState(() {
-                  _weekdays = Activity.everyDay;
-                  _daysError = null;
-                });
-              },
+              onPressed: _selectAllDays,
               child: const Text('Todos os dias'),
             ),
           ),
-          const SizedBox(height: 8),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.alarm),
-            title: const Text('Horário do lembrete'),
-            subtitle: Text(formatTime(_time.hour, _time.minute)),
-            onTap: _pickTime,
-          ),
+          for (final day in days)
+            _DayCard(
+              entry: _entries[day]!,
+              onPickTime: () => _pickTime(day),
+              onLessonChanged: (value) => _setLesson(day, value),
+            ),
           const SizedBox(height: 24),
           FilledButton(
             onPressed: _saving ? null : _save,
             child: const Text('Salvar'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Cartão de um dia da agenda: horário do lembrete e modo do dia.
+class _DayCard extends StatelessWidget {
+  const _DayCard({
+    required this.entry,
+    required this.onPickTime,
+    required this.onLessonChanged,
+  });
+
+  final ScheduleEntry entry;
+  final VoidCallback onPickTime;
+  final ValueChanged<bool> onLessonChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final day = entry.weekday;
+
+    return Card(
+      margin: const EdgeInsets.only(top: 12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(
+                  weekdayLongName(day),
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const Spacer(),
+                TextButton.icon(
+                  key: ValueKey('time-$day'),
+                  onPressed: onPickTime,
+                  icon: const Icon(Icons.alarm),
+                  label: Text(
+                    formatTime(entry.reminderHour, entry.reminderMinute),
+                  ),
+                ),
+              ],
+            ),
+            SwitchListTile(
+              key: ValueKey('mode-$day'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Começar com videoaula'),
+              subtitle: const Text('Desligado: vai direto para os pomodoros'),
+              value: entry.mode == StudyMode.withLesson,
+              onChanged: onLessonChanged,
+            ),
+          ],
+        ),
       ),
     );
   }
