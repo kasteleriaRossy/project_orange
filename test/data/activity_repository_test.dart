@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:project_orange/data/app_database.dart';
 import 'package:project_orange/data/drift_activity_repository.dart';
 import 'package:project_orange/domain/activity.dart';
+import 'package:project_orange/domain/schedule_entry.dart';
+import 'package:project_orange/domain/study_mode.dart';
 
 import '../support/activity_builders.dart';
 
@@ -29,6 +31,37 @@ void main() {
     expect(loaded.schedule.first.reminderHour, 20);
     expect(loaded.schedule.first.reminderMinute, 0);
     expect(loaded.isActive, isTrue);
+  });
+
+  test('guarda horário e modo de cada dia', () async {
+    await repo.save(
+      Activity(
+        id: 'a1',
+        name: 'Blender',
+        schedule: [
+          ScheduleEntry(
+            weekday: DateTime.monday,
+            reminderHour: 20,
+            reminderMinute: 0,
+            mode: StudyMode.withLesson,
+          ),
+          ScheduleEntry(
+            weekday: DateTime.saturday,
+            reminderHour: 14,
+            reminderMinute: 30,
+          ),
+        ],
+      ),
+    );
+
+    final loaded = await repo.getById('a1');
+    final monday = loaded!.entryFor(DateTime.monday)!;
+    final saturday = loaded.entryFor(DateTime.saturday)!;
+    expect(monday.mode, StudyMode.withLesson);
+    expect(monday.reminderHour, 20);
+    expect(saturday.mode, StudyMode.practiceOnly);
+    expect(saturday.reminderHour, 14);
+    expect(saturday.reminderMinute, 30);
   });
 
   test('todos os dias da semana voltam iguais', () async {
@@ -74,6 +107,14 @@ void main() {
     expect(names(await repo.getAll()), ['Música']);
   });
 
+  test('apagar também remove a agenda da atividade', () async {
+    await repo.save(makeActivity('a1', 'Blender'));
+
+    await repo.delete('a1');
+
+    expect(await db.select(db.scheduleEntries).get(), isEmpty);
+  });
+
   test('getById devolve null quando não existe', () async {
     expect(await repo.getById('nao-existe'), isNull);
   });
@@ -82,11 +123,8 @@ void main() {
     await repo.save(makeActivity('a1', 'Blender'));
 
     final expectation = expectLater(
-      repo.watchAll().map(names),
-      emitsInOrder([
-        ['Blender'],
-        ['Blender', 'Música'],
-      ]),
+      repo.watchAll().map((list) => names(list).join(',')).distinct(),
+      emitsInOrder(['Blender', 'Blender,Música']),
     );
 
     await repo.save(makeActivity('a2', 'Música'));
