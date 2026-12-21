@@ -5,8 +5,9 @@ import '../../domain/block_planner.dart';
 import '../../domain/block_session.dart';
 import '../../domain/study_mode.dart';
 import '../activities/activity_formatters.dart';
+import '../timer/timer_page.dart';
 
-/// Abre a tela Hoje. Na Etapa 8 este é o ponto que passa a abrir o timer.
+/// Abre a tela Hoje e, se o usuário confirmar, o timer do bloco.
 Future<void> openToday(BuildContext context, Activity activity) async {
   final session = await Navigator.of(context).push<BlockSession>(
     MaterialPageRoute<BlockSession>(
@@ -15,11 +16,11 @@ Future<void> openToday(BuildContext context, Activity activity) async {
   );
   if (session == null || !context.mounted) return;
 
-  final text = session.mode == StudyMode.withLesson
-      ? 'Bloco pronto: aula livre e depois os focos.'
-      : 'Bloco pronto: ${session.segments.length} focos, '
-      '${session.focusTotalMin} min de foco.';
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (_) => TimerPage(block: session, activityName: activity.name),
+    ),
+  );
 }
 
 /// Tela Hoje (RN11): mostra o modo da agenda de hoje e deixa trocar só para

@@ -7,6 +7,7 @@ import 'package:project_orange/presentation/providers.dart';
 
 import '../support/activity_builders.dart';
 import '../support/fake_activity_repository.dart';
+import '../support/fake_focus_record_repository.dart';
 
 void main() {
   Future<void> pumpApp(WidgetTester tester, Activity activity) async {
@@ -14,17 +15,23 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final repo = FakeActivityRepository([activity]);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [activityRepositoryProvider.overrideWithValue(repo)],
+        overrides: [
+          activityRepositoryProvider.overrideWithValue(
+            FakeActivityRepository([activity]),
+          ),
+          focusRecordRepositoryProvider.overrideWithValue(
+            FakeFocusRecordRepository(),
+          ),
+        ],
         child: const ProjectOrangeApp(),
       ),
     );
     await tester.pumpAndSettle();
   }
 
-  testWidgets('o botão iniciar abre a tela Hoje e começa o bloco', (
+  testWidgets('o botão iniciar abre a tela Hoje e depois o timer', (
       tester,
       ) async {
     await pumpApp(tester, makeActivity('a1', 'Blender'));
@@ -36,10 +43,8 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Começar bloco'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('Bloco pronto: 4 focos, 100 min de foco.'),
-      findsOneWidget,
-    );
+    expect(find.text('Foco 1 de 4'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^2[45]:\d\d$')), findsOneWidget);
   });
 
   testWidgets('atividade inativa não pode iniciar um bloco', (tester) async {

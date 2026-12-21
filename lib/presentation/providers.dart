@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/app_database.dart';
 import '../data/drift_activity_repository.dart';
+import '../data/drift_focus_record_repository.dart';
 import '../domain/activity.dart';
 import '../domain/repositories.dart';
 
@@ -14,6 +15,10 @@ final appDatabaseProvider = Provider<AppDatabase>((ref) {
 
 final activityRepositoryProvider = Provider<ActivityRepository>(
       (ref) => DriftActivityRepository(ref.watch(appDatabaseProvider)),
+);
+
+final focusRecordRepositoryProvider = Provider<FocusRecordRepository>(
+      (ref) => DriftFocusRecordRepository(ref.watch(appDatabaseProvider)),
 );
 
 /// Lista de atividades, sempre atualizada.
