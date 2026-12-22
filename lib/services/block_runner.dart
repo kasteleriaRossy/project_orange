@@ -18,6 +18,7 @@ class BlockRunner extends ChangeNotifier {
     Settings? settings,
     DateTime Function()? clock,
     this.tickInterval = const Duration(seconds: 1),
+    this.onNotice,
   }) : settings = settings ?? Settings() {
     engine = TimerEngine(
       block: block,
@@ -30,6 +31,8 @@ class BlockRunner extends ChangeNotifier {
   /// Onde o histórico é gravado.
   final FocusRecordRepository records;
   final Duration tickInterval;
+  /// Chamado a cada evento do motor (por exemplo, para mostrar notificações).
+  final void Function(BlockEvent event)? onNotice;
   final Settings settings;
   late final TimerEngine engine;
 
@@ -138,6 +141,7 @@ class BlockRunner extends ChangeNotifier {
 
   void _onEvent(BlockEvent event) {
     lastEvent = event;
+    onNotice?.call(event);
   }
 
   /// Grava só os registros novos, uma vez cada.

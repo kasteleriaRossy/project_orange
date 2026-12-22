@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,6 +7,8 @@ import '../../domain/block_session.dart';
 import '../../domain/focus_record.dart';
 import '../../services/block_runner.dart';
 import '../../services/timer_engine.dart';
+import '../../domain/settings.dart';
+import '../../services/app_notifier.dart';
 import '../providers.dart';
 import 'timer_formatters.dart';
 
@@ -33,10 +37,25 @@ class _TimerPageState extends ConsumerState<TimerPage> {
   @override
   void initState() {
     super.initState();
+    final settings = Settings();
+    final notifier = ref.read(appNotifierProvider);
     _runner = BlockRunner(
       block: widget.block,
       records: ref.read(focusRecordRepositoryProvider),
+      settings: settings,
       clock: widget.clock,
+      onNotice: (event) {
+        if (!shouldNotify(event.type)) return;
+        final message = eventMessage(event, settings);
+        if (message == null) return;
+        unawaited(
+          notifier.show(
+            id: event.type.index,
+            title: widget.activityName,
+            body: message,
+          ),
+        );
+      },
     )..start();
   }
 
